@@ -31,3 +31,4 @@ input,select{color:inherit;background:#141321;border:1px solid var(--line);paddi
 .locale button{min-height:34px;padding-inline:10px;border-radius:8px;background:transparent;color:#ddd3f5}
 .locale button[aria-pressed="true"]{background:var(--accent);color:#1b1330}
 @media(max-width:490px){.top{flex-wrap:wrap}.top-actions{flex-wrap:wrap;gap:8px}}
+.youtube-link{display:inline-block;margin:12px 16px;color:var(--accent);font-size:13px}

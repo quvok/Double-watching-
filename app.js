@@ -38,7 +38,9 @@ const copy = {
   youtubeLink: ["Вставьте ссылку на отдельный ролик YouTube.", "Pega el enlace a un video de YouTube."],
   youtubeTitle: ["Видео YouTube", "Video de YouTube"],
   youtubePlaybackError: ["YouTube не смог воспроизвести ролик. Попробуйте другой: у некоторых видео встраивание отключено.", "YouTube no pudo reproducir el video. Prueba otro, ya que algunos videos no se pueden insertar."],
-  youtubeLoadError: ["Плеер YouTube не загрузился. Попробуйте открыть ссылку ещё раз.", "No se cargó el reproductor de YouTube. Intenta abrir el enlace otra vez."],
+  youtubeLoadError: ["Синхронизация YouTube недоступна. Попробуйте запустить ролик в плеере.", "La sincronización de YouTube no está disponible. Intenta reproducir el video en el reproductor."],
+  youtubeReferrerError: ["YouTube не получил адрес сайта. Откройте комнату напрямую в браузере.", "YouTube no recibió la dirección del sitio. Abre la sala directamente en el navegador."],
+  youtubeExternal: ["Открыть на YouTube", "Abrir en YouTube"],
   sync: ["Ваши действия синхронизируются с комнатой", "La reproducción se sincroniza con la sala"],
   host: ["Вы организатор комнаты.", "Eres quien organiza la sala."],
   waitingTitle: ["Ждём видео", "Esperando el video"],
@@ -86,7 +88,7 @@ localeButtons.forEach(button => button.addEventListener('click', () => {
 
 const ui = Object.fromEntries([
   'invite', 'presence', 'live', 'status', 'source', 'url', 'video', 'cover',
-  'sample', 'resume', 'youtube', 'name', 'language', 'messages', 'empty', 'composer',
+  'sample', 'resume', 'youtube', 'youtube-link', 'name', 'language', 'messages', 'empty', 'composer',
   'message', 'send', 'video-note',
 ].map(id => [id, document.getElementById(id)]));
 
@@ -239,7 +241,8 @@ ui.composer.addEventListener('submit', event => {
 });
 
 function parseVideoSource(value) {
-  const url = new URL(value);
+  const youtubeHost = /^(?:(?:www|m|music)\.)?(?:youtu\.be|youtube(?:-nocookie)?\.com)\//i;
+  const url = new URL(youtubeHost.test(value) ? 'https://' + value : value);
   if (url.protocol !== 'https:' || url.username || url.password) {
     throw new Error('httpsRequired');
   }
@@ -302,20 +305,39 @@ function syncVideo() {
 }
 
 async function loadYouTube(id, revision) {
+  const frame = document.createElement('iframe');
+  const embed = new URL('https://www.youtube-nocookie.com/embed/' + id);
+  embed.search = new URLSearchParams({
+    enablejsapi: '1',
+    origin: location.origin,
+    playsinline: '1',
+    hl: locale,
+    rel: '0',
+  });
+  frame.referrerPolicy = 'strict-origin-when-cross-origin';
+  frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+  frame.allowFullscreen = true;
+  frame.dataset.title = 'youtubeTitle';
+  frame.title = t('youtubeTitle');
+  frame.src = embed.href;
+  ui.youtube.replaceChildren(frame);
+
+  function syncUnavailable() {
+    if (revision === sourceRevision) status('youtubeLoadError');
+  }
+
+  let readyTimeout;
   try {
     const YT = await loadYouTubeApi();
     if (revision !== sourceRevision) return;
-    const mount = document.createElement('div');
-    ui.youtube.replaceChildren(mount);
-    youtubePlayer = new YT.Player(mount, {
-      videoId: id,
-      playerVars: { origin: location.origin, playsinline: 1, controls: Number(isHost), disablekb: Number(!isHost) },
+    readyTimeout = setTimeout(syncUnavailable, 12000);
+    youtubePlayer = new YT.Player(frame, {
       events: {
-        onReady(event) {
+        onReady() {
+          clearTimeout(readyTimeout);
           if (revision !== sourceRevision) return;
-          event.target.getIframe().dataset.title = 'youtubeTitle';
-          event.target.getIframe().title = t('youtubeTitle');
           youtubeReady = true;
+          if (ui.status.dataset.text === 'youtubeLoadError') status(isHost ? 'host' : 'joined');
           if (isHost) syncVideo();
           else applyRemotePlayback();
         },
@@ -330,18 +352,20 @@ async function loadYouTube(id, revision) {
         onAutoplayBlocked() {
           if (revision === sourceRevision && !isHost && !videoState.paused) ui.resume.hidden = false;
         },
-        onError() {
+        onError(event) {
+          clearTimeout(readyTimeout);
           if (revision !== sourceRevision) return;
           youtubeReady = false;
           youtubePlaying = false;
           ui.resume.hidden = true;
-          status('youtubePlaybackError');
+          status(event.data === 153 ? 'youtubeReferrerError' : 'youtubePlaybackError');
           if (isHost) syncVideo();
         },
       },
     });
   } catch {
-    if (revision === sourceRevision) status('youtubeLoadError');
+    clearTimeout(readyTimeout);
+    syncUnavailable();
   }
 }
 
@@ -351,6 +375,7 @@ function setSource() {
   youtubePlaying = false;
   youtubePlayer?.destroy();
   youtubePlayer = undefined;
+  ui.youtube.replaceChildren();
   ui.video.removeAttribute('src');
   ui.video.load();
   ui.cover.hidden = true;
@@ -359,8 +384,13 @@ function setSource() {
   ui.youtube.hidden = !videoState.youtubeId;
   setVideoNote('sync');
 
-  if (videoState.youtubeId) loadYouTube(videoState.youtubeId, revision);
-  else ui.video.src = videoState.url;
+  ui['youtube-link'].hidden = !videoState.youtubeId;
+  if (videoState.youtubeId) {
+    ui['youtube-link'].href = videoState.url;
+    loadYouTube(videoState.youtubeId, revision);
+  } else {
+    ui.video.src = videoState.url;
+  }
 }
 
 function pausePlayback() {
