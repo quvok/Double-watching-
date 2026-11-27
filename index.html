@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#10101a">
-<title>Кадр — смотрим вместе</title>
+<title data-text="title">Кадр — смотрим вместе</title>
 <link rel="stylesheet" href="styles.css">
 <script defer src="peerjs.min.js"></script>
 <script defer src="app.js"></script>
@@ -12,39 +12,45 @@
 <body>
 <header class="top">
   <a class="brand" href="./"><span class="mark" aria-hidden="true">▶</span> Кадр</a>
-  <button class="invite" id="invite" disabled>Копировать приглашение</button>
+  <div class="top-actions">
+    <div class="locale" role="group" aria-label="Язык сайта" data-aria-label="siteLanguage">
+      <button type="button" data-locale="ru" lang="ru" aria-pressed="true">Русский</button>
+      <button type="button" data-locale="es" lang="es" aria-pressed="false">Español</button>
+    </div>
+    <button class="invite" id="invite" disabled data-text="invite">Копировать приглашение</button>
+  </div>
 </header>
 <main>
   <section class="intro">
-    <p class="eyebrow"><span></span> СМОТРИМ ВМЕСТЕ</p>
-    <h1>Видеокомната</h1>
-    <p>Включайте видео, приглашайте друзей и общайтесь на своём языке.</p>
+    <p class="eyebrow"><span aria-hidden="true"></span><strong data-text="eyebrow">СМОТРИМ ВМЕСТЕ</strong></p>
+    <h1 data-text="heading">Видеокомната</h1>
+    <p data-text="intro">Включайте видео, приглашайте друзей и общайтесь на своём языке.</p>
   </section>
   <div class="layout">
-    <section class="watch" aria-label="Совместный просмотр">
+    <section class="watch" aria-label="Совместный просмотр" data-aria-label="watch">
       <div class="screen">
         <div class="cover" id="cover">
-          <div><span class="cover-icon" aria-hidden="true">▷</span><h2>Что посмотрим?</h2><p>Откройте видео по ссылке или запустите пример.</p><button class="primary" id="sample">Смотреть пример</button></div>
+          <div><span class="cover-icon" aria-hidden="true">▷</span><h2 data-text="coverTitle">Что посмотрим?</h2><p data-text="coverText">Откройте видео по ссылке или запустите пример.</p><button class="primary" id="sample" data-text="sample">Смотреть пример</button></div>
         </div>
         <video id="video" controls playsinline hidden></video>
         <div class="youtube" id="youtube" hidden></div>
       </div>
-      <button class="primary resume" id="resume" hidden>Подключиться к воспроизведению</button>
+      <button class="primary resume" id="resume" hidden data-text="resume">Подключиться к воспроизведению</button>
       <form class="source" id="source">
-        <label for="url">Ссылка на видео</label>
-        <div class="row"><input id="url" type="url" placeholder="Ссылка на YouTube или видеофайл" required><button class="primary">Открыть</button></div>
+        <label for="url" data-text="videoLink">Ссылка на видео</label>
+        <div class="row"><input id="url" type="url" placeholder="Ссылка на YouTube или видеофайл" data-placeholder="urlPlaceholder" required><button class="primary" data-text="open">Открыть</button></div>
         <small id="video-note">YouTube, Shorts или прямая HTTPS-ссылка на видеофайл</small>
       </form>
     </section>
     <section class="chat" aria-labelledby="chat-title">
-      <div class="chat-top"><div><h2 id="chat-title">Чат комнаты</h2><span id="presence">Подключение…</span></div><span class="live" id="live" aria-hidden="true"></span></div>
+      <div class="chat-top"><div><h2 id="chat-title" data-text="chat">Чат комнаты</h2><span id="presence" data-text="connecting">Подключение…</span></div><span class="live" id="live" aria-hidden="true"></span></div>
       <div class="preferences">
-        <label>Ваше имя<input id="name" maxlength="32" placeholder="Гость"></label>
-        <label>Автоперевод<select id="language"><option value="ru">Русский</option><option value="en">English</option><option value="es">Español</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="uk">Українська</option><option value="pt">Português</option><option value="ja">日本語</option><option value="">Выключен</option></select></label>
+        <label><span data-text="name">Ваше имя</span><input id="name" maxlength="32" placeholder="Гость" data-placeholder="guest"></label>
+        <label><span data-text="translate">Автоперевод</span><select id="language"><option value="ru">Русский</option><option value="en">English</option><option value="es">Español</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="uk">Українська</option><option value="pt">Português</option><option value="ja">日本語</option><option value="" data-text="off">Выключен</option></select></label>
       </div>
-      <div class="messages" id="messages" role="log" aria-label="Сообщения"><p class="empty" id="empty">Здесь появятся сообщения комнаты.</p></div>
-      <form class="composer" id="composer"><input id="message" maxlength="500" aria-label="Сообщение" placeholder="Написать сообщение…" required disabled><button class="primary" id="send" aria-label="Отправить" disabled>➤</button></form>
-      <small class="translation-note">Для перевода текст сообщения передаётся Google Translate.</small>
+      <div class="messages" id="messages" role="log" aria-label="Сообщения" data-aria-label="messages"><p class="empty" id="empty" data-text="empty">Здесь появятся сообщения комнаты.</p></div>
+      <form class="composer" id="composer"><input id="message" maxlength="500" aria-label="Сообщение" data-aria-label="message" placeholder="Написать сообщение…" data-placeholder="messagePlaceholder" required disabled><button class="primary" id="send" aria-label="Отправить" data-aria-label="send" disabled>➤</button></form>
+      <small class="translation-note" data-text="translationNote">Для перевода текст сообщения передаётся Google Translate.</small>
     </section>
   </div>
   <p class="room-status" id="status" role="status"></p>

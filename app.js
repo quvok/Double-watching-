@@ -1,5 +1,89 @@
 'use strict';
 
+const copy = {
+  title: ["Кадр — смотрим вместе", "Кадр — Veamos juntos"],
+  invite: ["Копировать приглашение", "Copiar invitación"],
+  siteLanguage: ["Язык сайта", "Idioma del sitio"],
+  eyebrow: ["СМОТРИМ ВМЕСТЕ", "VEAMOS JUNTOS"],
+  heading: ["Видеокомната", "Sala de video"],
+  intro: ["Включайте видео, приглашайте друзей и общайтесь на своём языке.", "Pon un video, invita a tus amigos y conversa en tu idioma."],
+  watch: ["Совместный просмотр", "Ver videos juntos"],
+  coverTitle: ["Что посмотрим?", "¿Qué vemos?"],
+  coverText: ["Откройте видео по ссылке или запустите пример.", "Abre un video con un enlace o prueba el ejemplo."],
+  sample: ["Смотреть пример", "Ver ejemplo"],
+  resume: ["Подключиться к воспроизведению", "Unirse a la reproducción"],
+  videoLink: ["Ссылка на видео", "Enlace del video"],
+  urlPlaceholder: ["Ссылка на YouTube или видеофайл", "Enlace de YouTube o de un archivo de video"],
+  open: ["Открыть", "Abrir"],
+  videoHint: ["YouTube, Shorts или прямая HTTPS-ссылка на видеофайл", "YouTube, Shorts o un enlace HTTPS directo a un archivo de video"],
+  chat: ["Чат комнаты", "Chat de la sala"],
+  connecting: ["Подключение…", "Conectando…"],
+  name: ["Ваше имя", "Tu nombre"],
+  translate: ["Автоперевод", "Traducción automática"],
+  guest: ["Гость", "Invitado"],
+  off: ["Выключен", "Desactivada"],
+  messages: ["Сообщения", "Mensajes"],
+  empty: ["Здесь появятся сообщения комнаты.", "Aquí aparecerán los mensajes de la sala."],
+  message: ["Сообщение", "Mensaje"],
+  messagePlaceholder: ["Написать сообщение…", "Escribe un mensaje…"],
+  send: ["Отправить", "Enviar"],
+  translationNote: ["Для перевода текст сообщения передаётся Google Translate.", "Para traducir los mensajes, se envía su texto a Google Translate."],
+  participants: ["В комнате: ", "En la sala: "],
+  offline: ["Нет подключения", "Sin conexión"],
+  copied: ["Ссылка скопирована. Оставьте вкладку открытой, пока идёт просмотр.", "Enlace copiado. Mantén esta pestaña abierta mientras vean el video."],
+  roomLink: ["Ссылка на комнату", "Enlace de la sala"],
+  original: ["Оригинал", "Original"],
+  translationError: ["Перевод недоступен", "Traducción no disponible"],
+  httpsRequired: ["Введите HTTPS-ссылку на видео.", "Introduce un enlace HTTPS a un video."],
+  youtubeLink: ["Вставьте ссылку на отдельный ролик YouTube.", "Pega el enlace a un video de YouTube."],
+  youtubeTitle: ["Видео YouTube", "Video de YouTube"],
+  youtubePlaybackError: ["YouTube не смог воспроизвести ролик. Попробуйте другой: у некоторых видео встраивание отключено.", "YouTube no pudo reproducir el video. Prueba otro, ya que algunos videos no se pueden insertar."],
+  youtubeLoadError: ["Плеер YouTube не загрузился. Попробуйте открыть ссылку ещё раз.", "No se cargó el reproductor de YouTube. Intenta abrir el enlace otra vez."],
+  sync: ["Ваши действия синхронизируются с комнатой", "La reproducción se sincroniza con la sala"],
+  host: ["Вы организатор комнаты.", "Eres quien organiza la sala."],
+  waitingTitle: ["Ждём видео", "Esperando el video"],
+  waitingText: ["Организатор выберет, что посмотреть.", "La persona que organiza la sala elegirá qué ver."],
+  videoError: ["Видео не загрузилось. Вставьте ссылку на YouTube или прямую HTTPS-ссылку на видеофайл.", "No se cargó el video. Pega un enlace de YouTube o un enlace HTTPS directo a un archivo de video."],
+  connectionError: ["Не удалось подключиться к комнате. Проверьте ссылку и обновите страницу.", "No pudimos conectarte a la sala. Comprueba el enlace y recarga la página."],
+  reconnecting: ["Сервис приглашений переподключается…", "Reconectando con el servicio de invitaciones…"],
+  unavailable: ["Комната недоступна. Попросите организатора открыть её и обновите страницу.", "La sala no está disponible. Pide a quien la organiza que la abra y recarga la página."],
+  joined: ["Вы подключились к комнате.", "Te has unido a la sala."],
+  full: ["В комнате больше нет свободных мест.", "La sala está llena."],
+  disconnected: ["Связь с организатором прервалась. Обновите страницу для подключения.", "Se perdió la conexión con la sala. Recarga la página para volver a conectarte."],
+  roomError: ["Не удалось открыть комнату. Проверьте ссылку и обновите страницу.", "No pudimos abrir la sala. Comprueba el enlace y recarga la página."],
+};
+const localeButtons = document.querySelectorAll('[data-locale]');
+const savedLocale = localStorage.getItem('kadr-locale');
+const browserLocale = navigator.language.split('-')[0];
+let locale = savedLocale === 'es' || savedLocale === 'ru' ? savedLocale : browserLocale === 'es' ? 'es' : 'ru';
+
+function t(key) {
+  return copy[key][locale === 'es' ? 1 : 0];
+}
+
+function renderLocale() {
+  document.documentElement.lang = locale;
+  for (const attribute of ['text', 'aria-label', 'placeholder', 'title']) {
+    document.querySelectorAll('[data-' + attribute + ']').forEach(element => {
+      const value = t(element.getAttribute('data-' + attribute));
+      if (attribute === 'text') element.textContent = value;
+      else element.setAttribute(attribute, value);
+    });
+  }
+  localeButtons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.locale === locale)));
+  if (!ui.presence.matches('[data-text]')) updatePresence();
+}
+
+localeButtons.forEach(button => button.addEventListener('click', () => {
+  locale = button.dataset.locale;
+  localStorage.setItem('kadr-locale', locale);
+  if (savedTranslationLanguage() === null && ui.language.value !== locale) {
+    ui.language.value = locale;
+    renderHistory();
+  }
+  renderLocale();
+}));
+
 const ui = Object.fromEntries([
   'invite', 'presence', 'live', 'status', 'source', 'url', 'video', 'cover',
   'sample', 'resume', 'youtube', 'name', 'language', 'messages', 'empty', 'composer',
@@ -22,12 +106,19 @@ let sourceRevision = 0;
 let videoState = { url: '', time: 0, paused: true };
 let presenceCount = 1;
 
-function status(message) {
-  ui.status.textContent = message;
+function status(key) {
+  ui.status.dataset.text = key;
+  ui.status.textContent = t(key);
+}
+
+function setVideoNote(key) {
+  ui['video-note'].dataset.text = key;
+  ui['video-note'].textContent = t(key);
 }
 
 function updatePresence() {
-  ui.presence.textContent = ready ? 'В комнате: ' + presenceCount : 'Нет подключения';
+  delete ui.presence.dataset.text;
+  ui.presence.textContent = ready ? t('participants') + presenceCount : t('offline');
   ui.live.classList.toggle('on', ready);
   ui.invite.disabled = !ready;
   ui.message.disabled = !ready;
@@ -43,20 +134,25 @@ function shareLink() {
 ui.invite.addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(shareLink());
-    status('Ссылка скопирована. Оставьте вкладку открытой, пока идёт просмотр.');
+    status('copied');
   } catch {
-    window.prompt('Ссылка на комнату', shareLink());
+    window.prompt(t('roomLink'), shareLink());
   }
 });
 
 ui.name.value = localStorage.getItem('kadr-name') || '';
-ui.language.value = localStorage.getItem('kadr-language') ?? 'ru';
+const savedTranslationLanguage = () => localStorage.getItem('kadr-language');
+ui.language.value = savedTranslationLanguage() ?? locale;
 ui.name.addEventListener('change', () => localStorage.setItem('kadr-name', ui.name.value));
 ui.language.addEventListener('change', () => {
   localStorage.setItem('kadr-language', ui.language.value);
+  renderHistory();
+});
+
+function renderHistory() {
   ui.messages.querySelectorAll('.entry').forEach(entry => entry.remove());
   history.forEach(renderMessage);
-});
+}
 
 const translations = new Map();
 
@@ -95,12 +191,14 @@ function renderMessage(message) {
     body.textContent = translated;
     const original = document.createElement('details');
     const label = document.createElement('summary');
-    label.textContent = 'Оригинал';
+    label.dataset.text = 'original';
+    label.textContent = t('original');
     original.append(label, document.createTextNode(message.body));
     entry.append(original);
   }).catch(() => {
     const note = document.createElement('small');
-    note.textContent = 'Перевод недоступен';
+    note.dataset.text = 'translationError';
+    note.textContent = t('translationError');
     entry.append(note);
   });
 }
@@ -124,7 +222,7 @@ function acceptMessage(data) {
   if (typeof data.body !== 'string' || typeof data.name !== 'string') return;
   const body = data.body.trim().slice(0, 500);
   if (!body) return;
-  const message = { type: 'chat', name: data.name.trim().slice(0, 32) || 'Гость', body };
+  const message = { type: 'chat', name: data.name.trim().slice(0, 32) || t('guest'), body };
   addMessage(message);
   broadcast(message);
 }
@@ -133,7 +231,7 @@ ui.composer.addEventListener('submit', event => {
   event.preventDefault();
   const body = ui.message.value.trim();
   if (!ready || !body) return;
-  const message = { type: 'chat', name: ui.name.value.trim() || 'Гость', body };
+  const message = { type: 'chat', name: ui.name.value.trim() || t('guest'), body };
   if (isHost) acceptMessage(message);
   else if (hostConnection?.open) hostConnection.send(message);
   else return;
@@ -143,7 +241,7 @@ ui.composer.addEventListener('submit', event => {
 function parseVideoSource(value) {
   const url = new URL(value);
   if (url.protocol !== 'https:' || url.username || url.password) {
-    throw new Error('Введите HTTPS-ссылку на видео.');
+    throw new Error('httpsRequired');
   }
 
   const host = url.hostname.replace(/^(www|m|music)\./, '');
@@ -159,7 +257,7 @@ function parseVideoSource(value) {
   }
 
   if (!/^[A-Za-z0-9_-]{11}$/.test(id || '')) {
-    throw new Error('Вставьте ссылку на отдельный ролик YouTube.');
+    throw new Error('youtubeLink');
   }
   return { url: 'https://www.youtube.com/watch?v=' + id, youtubeId: id };
 }
@@ -215,7 +313,8 @@ async function loadYouTube(id, revision) {
       events: {
         onReady(event) {
           if (revision !== sourceRevision) return;
-          event.target.getIframe().title = 'Видео YouTube';
+          event.target.getIframe().dataset.title = 'youtubeTitle';
+          event.target.getIframe().title = t('youtubeTitle');
           youtubeReady = true;
           if (isHost) syncVideo();
           else applyRemotePlayback();
@@ -236,13 +335,13 @@ async function loadYouTube(id, revision) {
           youtubeReady = false;
           youtubePlaying = false;
           ui.resume.hidden = true;
-          status('YouTube не смог воспроизвести ролик. Попробуйте другой: у некоторых видео встраивание отключено.');
+          status('youtubePlaybackError');
           if (isHost) syncVideo();
         },
       },
     });
   } catch {
-    if (revision === sourceRevision) status('Плеер YouTube не загрузился. Попробуйте открыть ссылку ещё раз.');
+    if (revision === sourceRevision) status('youtubeLoadError');
   }
 }
 
@@ -258,7 +357,7 @@ function setSource() {
   ui.resume.hidden = true;
   ui.video.hidden = Boolean(videoState.youtubeId);
   ui.youtube.hidden = !videoState.youtubeId;
-  ui['video-note'].textContent = 'Ваши действия синхронизируются с комнатой';
+  setVideoNote('sync');
 
   if (videoState.youtubeId) loadYouTube(videoState.youtubeId, revision);
   else ui.video.src = videoState.url;
@@ -324,10 +423,10 @@ function openVideo(value) {
   try {
     source = parseVideoSource(value);
   } catch (error) {
-    ui['video-note'].textContent = error instanceof TypeError ? 'Введите HTTPS-ссылку на видео.' : error.message;
+    setVideoNote(error instanceof TypeError ? 'httpsRequired' : error.message);
     return;
   }
-  status('Вы организатор комнаты.');
+  status('host');
   videoState = { ...source, time: 0, paused: true };
   setSource();
   syncVideo();
@@ -348,14 +447,17 @@ if (isHost) {
   ui.video.controls = false;
   ui.source.hidden = true;
   ui.sample.hidden = true;
-  ui.cover.querySelector('h2').textContent = 'Ждём видео';
-  ui.cover.querySelector('p').textContent = 'Организатор выберет, что посмотреть.';
+  ui.cover.querySelector('h2').dataset.text = 'waitingTitle';
+  ui.cover.querySelector('p').dataset.text = 'waitingText';
   ui.video.addEventListener('loadedmetadata', applyRemotePlayback);
   ui.resume.addEventListener('click', playRemote);
 }
 
+setVideoNote('videoHint');
+renderLocale();
+
 ui.video.addEventListener('error', () => {
-  status('Видео не загрузилось. Вставьте ссылку на YouTube или прямую HTTPS-ссылку на видеофайл.');
+  status('videoError');
 });
 
 function updateHostPresence() {
@@ -369,17 +471,17 @@ if (window.Peer && (isHost || /^kadr-[a-f0-9-]{36}$/.test(roomId))) {
   peer.on('error', () => {
     if (!ready) {
       updatePresence();
-      status('Не удалось подключиться к комнате. Проверьте ссылку и обновите страницу.');
+      status('connectionError');
     }
   });
   if (isHost) {
     peer.on('open', () => {
       ready = true;
       updateHostPresence();
-      status('Вы организатор комнаты.');
+      status('host');
     });
     peer.on('disconnected', () => {
-      status('Сервис приглашений переподключается…');
+      status('reconnecting');
       setTimeout(() => { if (peer.disconnected && !peer.destroyed) peer.reconnect(); }, 3000);
     });
     peer.on('connection', connection => {
@@ -406,14 +508,14 @@ if (window.Peer && (isHost || /^kadr-[a-f0-9-]{36}$/.test(roomId))) {
     peer.on('open', () => {
       hostConnection = peer.connect(roomId, { reliable: true });
       const timeout = setTimeout(() => {
-        if (!ready) status('Комната недоступна. Попросите организатора открыть её и обновите страницу.');
+        if (!ready) status('unavailable');
       }, 12000);
       hostConnection.on('data', data => {
         if (data?.type === 'welcome') {
           clearTimeout(timeout);
           ready = true;
           updatePresence();
-          status('Вы подключились к комнате.');
+          status('joined');
           data.history.forEach(addMessage);
           receiveVideo(data.video);
         }
@@ -425,12 +527,12 @@ if (window.Peer && (isHost || /^kadr-[a-f0-9-]{36}$/.test(roomId))) {
         }
         if (data?.type === 'full') {
           clearTimeout(timeout);
-          status('В комнате больше нет свободных мест.');
+          status('full');
         }
       });
       const disconnect = () => {
         clearTimeout(timeout);
-        if (ready) status('Связь с организатором прервалась. Обновите страницу для подключения.');
+        if (ready) status('disconnected');
         ready = false;
         videoState.paused = true;
         ui.resume.hidden = true;
@@ -443,5 +545,5 @@ if (window.Peer && (isHost || /^kadr-[a-f0-9-]{36}$/.test(roomId))) {
   }
 } else {
   updatePresence();
-  status('Не удалось открыть комнату. Проверьте ссылку и обновите страницу.');
+  status('roomError');
 }
