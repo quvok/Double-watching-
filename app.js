@@ -27,7 +27,15 @@ const copy = {
   message: ["Сообщение", "Mensaje"],
   messagePlaceholder: ["Написать сообщение…", "Escribe un mensaje…"],
   send: ["Отправить", "Enviar"],
-  translationNote: ["Для перевода текст сообщения передаётся Google Translate.", "Para traducir los mensajes, se envía su texto a Google Translate."],
+  suggest: ["Добавить в очередь", "Añadir a la cola"],
+  suggestHint: ["Организатор сможет открыть видео из очереди.", "La persona que organiza la sala puede abrir los videos de la cola."],
+  queued: ["Ссылка добавлена в очередь.", "Se añadió el enlace a la cola."],
+  queue: ["Очередь видео", "Cola de videos"],
+  queueEmpty: ["Пока нет ссылок.", "Todavía no hay enlaces."],
+  queueNext: ["Открыть следующее", "Abrir el siguiente"],
+  queueFull: ["В очереди уже 20 ссылок.", "La cola ya tiene 20 enlaces."],
+  queueChanged: ["Очередь обновилась. Попробуйте ещё раз.", "La cola cambió. Inténtalo de nuevo."],
+  translationNote: ["Для автоперевода текст передаётся Google Translate или MyMemory.", "Para la traducción automática, el texto se envía a Google Translate o MyMemory."],
   participants: ["В комнате: ", "En la sala: "],
   offline: ["Нет подключения", "Sin conexión"],
   copied: ["Ссылка скопирована. Оставьте вкладку открытой, пока идёт просмотр.", "Enlace copiado. Mantén esta pestaña abierta mientras vean el video."],
@@ -92,7 +100,7 @@ localeButtons.forEach(button => button.addEventListener('click', () => {
 const ui = Object.fromEntries([
   'invite', 'retry', 'presence', 'live', 'status', 'source', 'url', 'video', 'cover',
   'sample', 'resume', 'youtube', 'youtube-link', 'youtube-status', 'name', 'language', 'messages', 'empty', 'composer',
-  'message', 'send', 'video-note',
+  'message', 'send', 'video-note', 'source-submit', 'queue-list', 'queue-empty', 'queue-next',
 ].map(id => [id, document.getElementById(id)]));
 
 const locationRoom = new URL(location.href).searchParams.get('room');
@@ -107,6 +115,8 @@ let requestQueue = Promise.resolve();
 let createdRoom = false;
 let syncingVideo = false;
 let pendingVideo;
+let videoQueue = [];
+let queueAction = false;
 let roomStatusKey;
 let sendingMessage = false;
 let pollingRoom = false;
@@ -136,6 +146,8 @@ function updatePresence() {
   ui.invite.disabled = !ready;
   ui.message.disabled = !ready;
   ui.send.disabled = !ready || sendingMessage;
+  ui['source-submit'].disabled = queueAction || (!isHost && !ready);
+  ui['queue-next'].disabled = !ready || queueAction || !videoQueue.length;
 }
 
 function shareLink() {
@@ -169,19 +181,26 @@ function renderHistory() {
 
 const translations = new Map();
 
-async function translate(body, language) {
-  const key = language + ':' + body;
+async function translate(message, language) {
+  const key = language + ':' + message.body;
   if (translations.has(key)) return translations.get(key);
-  const parameters = new URLSearchParams({ client: 'gtx', sl: 'auto', tl: language, dt: 't', q: body });
-  const response = await fetch('https://translate.googleapis.com/translate_a/single?' + parameters, {
-    signal: AbortSignal.timeout(6000),
-  });
-  if (!response.ok) throw new Error('Translation unavailable');
-  const result = await response.json();
-  const translated = result[0].map(segment => segment[0] || '').join('');
-  if (!translated) throw new Error('Empty translation');
+  let value;
+  try {
+    const parameters = new URLSearchParams({ client: 'gtx', sl: 'auto', tl: language, dt: 't', q: message.body });
+    const response = await fetch('https://translate.googleapis.com/translate_a/single?' + parameters, {
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!response.ok) throw new Error('Translation unavailable');
+    const result = await response.json();
+    const translated = result[0].map(segment => segment[0] || '').join('');
+    if (!translated) throw new Error('Empty translation');
+    value = result[2] === language ? message.body : translated;
+  } catch {
+    const result = await exchangeRoom('translate', { id: message.id, language });
+    if (!result.translated) throw new Error('Translation unavailable');
+    value = result.translated;
+  }
   if (translations.size >= 160) translations.delete(translations.keys().next().value);
-  const value = result[2] === language ? body : translated;
   translations.set(key, value);
   return value;
 }
@@ -199,7 +218,7 @@ function renderMessage(message) {
   ui.messages.scrollTop = ui.messages.scrollHeight;
   const language = ui.language.value;
   if (!language) return;
-  translate(message.body, language).then(translated => {
+  translate(message, language).then(translated => {
     if (translated === message.body) return;
     body.textContent = translated;
     const original = document.createElement('details');
@@ -232,26 +251,48 @@ function showRoomState(key) {
   }
 }
 
+async function exchangeRoom(action, payload) {
+  const response = await fetch(roomEndpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ room: roomId.slice(5), member: memberId, owner: ownerToken, action, payload }),
+    signal: AbortSignal.timeout(10000),
+  });
+  const result = await response.json();
+  if (['unavailable', 'full', 'queueFull', 'queueChanged'].includes(result.error)) throw new Error(result.error);
+  if (!response.ok || result.error) throw new Error('connectionError');
+  return result;
+}
+
 function roomRequest(action, payload) {
   const request = requestQueue.then(async () => {
-    const response = await fetch(roomEndpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ room: roomId.slice(5), member: memberId, owner: ownerToken, action, payload }),
-      signal: AbortSignal.timeout(8000),
-    });
-    const snapshot = await response.json();
-    if (snapshot.error === 'unavailable' || snapshot.error === 'full') throw new Error(snapshot.error);
-    if (!response.ok || snapshot.error) throw new Error('connectionError');
+    const snapshot = await exchangeRoom(action, payload);
     applyRoomSnapshot(snapshot);
+    return snapshot;
   });
   requestQueue = request.catch(() => {});
   return request;
 }
 
+function updateQueue(items) {
+  if (items.length === videoQueue.length && items.every((item, index) => item.id === videoQueue[index].id)) return;
+  videoQueue = items;
+  ui['queue-empty'].hidden = Boolean(items.length);
+  ui['queue-list'].replaceChildren(...items.map(item => {
+    const entry = document.createElement('li');
+    const url = document.createElement('span');
+    url.textContent = item.url;
+    const name = document.createElement('small');
+    name.textContent = item.name;
+    entry.append(url, name);
+    return entry;
+  }));
+}
+
 function applyRoomSnapshot(snapshot) {
   ready = true;
   presenceCount = snapshot.count;
+  updateQueue(snapshot.queue || []);
   ui.retry.hidden = true;
   updatePresence();
   showRoomState(isHost ? 'host' : 'joined');
@@ -299,7 +340,7 @@ ui.composer.addEventListener('submit', async event => {
   sendingMessage = true;
   updatePresence();
   try {
-    await roomRequest('chat', { id: crypto.randomUUID(), name: ui.name.value.trim() || t('guest'), body });
+    await roomRequest('chat', { id: crypto.randomUUID(), name: ui.name.value.trim() || t('guest'), body, language: locale });
     if (ui.message.value === original) ui.message.value = '';
   } catch (error) {
     reportRoomError(error);
@@ -362,15 +403,16 @@ function getVideoState() {
   if (videoState.youtubeId) {
     return {
       url: videoState.url,
+      sourceId: videoState.sourceId,
       time: youtubeReady ? youtubePlayer.getCurrentTime() || 0 : 0,
       paused: !youtubePlaying,
     };
   }
-  return { url: videoState.url, time: ui.video.currentTime || 0, paused: ui.video.paused || ui.video.ended };
+  return { url: videoState.url, sourceId: videoState.sourceId, time: ui.video.currentTime || 0, paused: ui.video.paused || ui.video.ended };
 }
 
 async function syncVideo() {
-  if (!isHost || !videoState.url) return;
+  if (!isHost || queueAction || !videoState.url) return;
   const sampled = { state: getVideoState(), at: performance.now() };
   pendingVideo = sampled;
   if (syncingVideo || !createdRoom) return;
@@ -407,6 +449,8 @@ async function loadYouTube(id, revision) {
     playsinline: '1',
     hl: locale,
     rel: '0',
+    controls: isHost ? '1' : '0',
+    disablekb: isHost ? '0' : '1',
   });
   frame.referrerPolicy = 'strict-origin-when-cross-origin';
   frame.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
@@ -477,7 +521,7 @@ function setSource() {
   ui.resume.hidden = true;
   ui.video.hidden = Boolean(videoState.youtubeId);
   ui.youtube.hidden = !videoState.youtubeId;
-  setVideoNote('sync');
+  setVideoNote(isHost ? 'sync' : 'suggestHint');
 
   ui['youtube-link'].hidden = !videoState.youtubeId;
   if (videoState.youtubeId) {
@@ -537,13 +581,13 @@ function receiveVideo(data) {
   } catch {
     return;
   }
-  const changed = source.url !== videoState.url;
-  videoState = { ...source, time: Math.max(0, data.time), paused: data.paused };
+  const changed = source.url !== videoState.url || data.sourceId !== videoState.sourceId;
+  videoState = { ...source, sourceId: data.sourceId, time: Math.max(0, data.time), paused: data.paused };
   if (changed) setSource();
   else applyRemotePlayback();
 }
 
-function openVideo(value) {
+function openVideo(value, sourceId = crypto.randomUUID()) {
   let source;
   try {
     source = parseVideoSource(value);
@@ -552,17 +596,70 @@ function openVideo(value) {
     return;
   }
   status('host');
-  videoState = { ...source, time: 0, paused: true };
+  videoState = { ...source, sourceId, time: 0, paused: true };
   setSource();
   syncVideo();
 }
 
+ui.source.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (queueAction) return;
+  const original = ui.url.value;
+  if (isHost) {
+    openVideo(original.trim());
+    return;
+  }
+  if (!ready) return;
+  let source;
+  try {
+    source = parseVideoSource(original.trim());
+  } catch (error) {
+    setVideoNote(error instanceof TypeError ? 'httpsRequired' : error.message);
+    return;
+  }
+
+  queueAction = true;
+  updatePresence();
+  try {
+    await roomRequest('enqueue', { id: crypto.randomUUID(), url: source.url, name: ui.name.value.trim() || t('guest') });
+    if (ui.url.value === original) ui.url.value = '';
+    setVideoNote('queued');
+  } catch (error) {
+    if (error.message === 'queueFull') setVideoNote('queueFull');
+    else reportRoomError(error);
+  } finally {
+    queueAction = false;
+    updatePresence();
+  }
+});
+
 if (isHost) {
-  ui.source.addEventListener('submit', event => {
-    event.preventDefault();
-    openVideo(ui.url.value.trim());
+  ui['queue-next'].hidden = false;
+  ui['queue-next'].addEventListener('click', async () => {
+    const next = videoQueue[0];
+    if (!ready || !next || queueAction) return;
+    queueAction = true;
+    pendingVideo = undefined;
+    updatePresence();
+    try {
+      let snapshot;
+      try {
+        snapshot = await roomRequest('take', { id: next.id });
+      } catch (error) {
+        if (error.message === 'queueChanged') throw error;
+        snapshot = await roomRequest('take', { id: next.id });
+      }
+      openVideo(snapshot.video.url, snapshot.video.sourceId);
+    } catch (error) {
+      if (error.message === 'queueChanged') setVideoNote('queueChanged');
+      else reportRoomError(error);
+    } finally {
+      queueAction = false;
+      updatePresence();
+    }
   });
   ui.sample.addEventListener('click', () => {
+    if (queueAction) return;
     openVideo('https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4');
     ui.video.play().catch(() => {});
   });
@@ -570,7 +667,7 @@ if (isHost) {
   setInterval(syncVideo, 7500);
 } else {
   ui.video.controls = false;
-  ui.source.hidden = true;
+  ui['source-submit'].dataset.text = 'suggest';
   ui.sample.hidden = true;
   ui.cover.querySelector('h2').dataset.text = 'waitingTitle';
   ui.cover.querySelector('p').dataset.text = 'waitingText';
@@ -578,7 +675,8 @@ if (isHost) {
   ui.resume.addEventListener('click', playRemote);
 }
 
-setVideoNote('videoHint');
+setVideoNote(isHost ? 'videoHint' : 'suggestHint');
+updatePresence();
 renderLocale();
 
 ui.video.addEventListener('error', () => {

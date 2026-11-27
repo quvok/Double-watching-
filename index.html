@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#10101a">
 <title data-text="title">Кадр — смотрим вместе</title>
-<link rel="stylesheet" href="styles.css?v=4">
-<script defer src="app.js?v=6"></script>
+<link rel="stylesheet" href="styles.css?v=7">
+<script defer src="app.js?v=7"></script>
 </head>
 <body>
 <header class="top">
@@ -39,9 +39,17 @@
       <p class="youtube-status" id="youtube-status" role="status" hidden></p>
       <form class="source" id="source">
         <label for="url" data-text="videoLink">Ссылка на видео</label>
-        <div class="row"><input id="url" type="text" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="Ссылка на YouTube или видеофайл" data-placeholder="urlPlaceholder" required><button class="primary" data-text="open">Открыть</button></div>
+        <div class="row"><input id="url" type="text" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="Ссылка на YouTube или видеофайл" data-placeholder="urlPlaceholder" required><button class="primary" id="source-submit" data-text="open">Открыть</button></div>
         <small id="video-note">YouTube, Shorts или прямая HTTPS-ссылка на видеофайл</small>
       </form>
+      <section class="queue" aria-labelledby="queue-title">
+        <div class="queue-heading">
+          <h2 id="queue-title" data-text="queue">Очередь видео</h2>
+          <button class="invite" id="queue-next" data-text="queueNext" type="button" disabled hidden>Открыть следующее</button>
+        </div>
+        <p id="queue-empty" data-text="queueEmpty">Пока нет ссылок.</p>
+        <ol id="queue-list"></ol>
+      </section>
     </section>
     <section class="chat" aria-labelledby="chat-title">
       <div class="chat-top"><div><h2 id="chat-title" data-text="chat">Чат комнаты</h2><span id="presence" data-text="connecting">Подключение…</span></div><span class="live" id="live" aria-hidden="true"></span></div>
@@ -51,7 +59,7 @@
       </div>
       <div class="messages" id="messages" role="log" aria-label="Сообщения" data-aria-label="messages"><p class="empty" id="empty" data-text="empty">Здесь появятся сообщения комнаты.</p></div>
       <form class="composer" id="composer"><input id="message" maxlength="500" aria-label="Сообщение" data-aria-label="message" placeholder="Написать сообщение…" data-placeholder="messagePlaceholder" required disabled><button class="primary" id="send" aria-label="Отправить" data-aria-label="send" disabled>➤</button></form>
-      <small class="translation-note" data-text="translationNote">Для перевода текст сообщения передаётся Google Translate.</small>
+      <small class="translation-note" data-text="translationNote">Для автоперевода текст передаётся Google Translate или MyMemory.</small>
     </section>
   </div>
   <p class="room-status" id="status" role="status"></p>

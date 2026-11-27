@@ -33,3 +33,11 @@ input,select{color:inherit;background:#141321;border:1px solid var(--line);paddi
 @media(max-width:490px){.top{flex-wrap:wrap}.top-actions{flex-wrap:wrap;gap:8px}}
 .youtube-link{display:inline-block;margin:12px 16px;color:var(--accent);font-size:13px}
 .youtube-status{margin:0 16px 12px;color:var(--muted);font-size:13px}
+.queue{border-top:1px solid var(--line);padding:14px 16px}
+.queue-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.queue-heading .invite{min-height:36px}
+#queue-empty{margin-top:8px;color:var(--muted);font-size:13px}
+#queue-list{max-height:180px;overflow:auto;margin:8px 0 0;padding-left:24px}
+#queue-list:empty{display:none}
+#queue-list li{padding:4px 0;font-size:13px;overflow-wrap:anywhere}
+#queue-list small{display:block}
