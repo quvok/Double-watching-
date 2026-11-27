@@ -88,7 +88,7 @@ localeButtons.forEach(button => button.addEventListener('click', () => {
 
 const ui = Object.fromEntries([
   'invite', 'presence', 'live', 'status', 'source', 'url', 'video', 'cover',
-  'sample', 'resume', 'youtube', 'youtube-link', 'name', 'language', 'messages', 'empty', 'composer',
+  'sample', 'resume', 'youtube', 'youtube-link', 'youtube-status', 'name', 'language', 'messages', 'empty', 'composer',
   'message', 'send', 'video-note',
 ].map(id => [id, document.getElementById(id)]));
 
@@ -304,6 +304,14 @@ function syncVideo() {
   if (videoState.url) broadcast({ type: 'video', ...getVideoState() });
 }
 
+function setYouTubeStatus(key) {
+  const element = ui['youtube-status'];
+  element.hidden = !key;
+  element.textContent = key ? t(key) : '';
+  if (key) element.dataset.text = key;
+  else delete element.dataset.text;
+}
+
 async function loadYouTube(id, revision) {
   const frame = document.createElement('iframe');
   const embed = new URL('https://www.youtube-nocookie.com/embed/' + id);
@@ -323,7 +331,7 @@ async function loadYouTube(id, revision) {
   ui.youtube.replaceChildren(frame);
 
   function syncUnavailable() {
-    if (revision === sourceRevision) status('youtubeLoadError');
+    if (revision === sourceRevision) setYouTubeStatus('youtubeLoadError');
   }
 
   let readyTimeout;
@@ -337,7 +345,7 @@ async function loadYouTube(id, revision) {
           clearTimeout(readyTimeout);
           if (revision !== sourceRevision) return;
           youtubeReady = true;
-          if (ui.status.dataset.text === 'youtubeLoadError') status(isHost ? 'host' : 'joined');
+          setYouTubeStatus();
           if (isHost) syncVideo();
           else applyRemotePlayback();
         },
@@ -358,7 +366,7 @@ async function loadYouTube(id, revision) {
           youtubeReady = false;
           youtubePlaying = false;
           ui.resume.hidden = true;
-          status(event.data === 153 ? 'youtubeReferrerError' : 'youtubePlaybackError');
+          setYouTubeStatus(event.data === 153 ? 'youtubeReferrerError' : 'youtubePlaybackError');
           if (isHost) syncVideo();
         },
       },
@@ -376,6 +384,7 @@ function setSource() {
   youtubePlayer?.destroy();
   youtubePlayer = undefined;
   ui.youtube.replaceChildren();
+  setYouTubeStatus();
   ui.video.removeAttribute('src');
   ui.video.load();
   ui.cover.hidden = true;
