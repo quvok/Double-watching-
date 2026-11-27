@@ -52,6 +52,9 @@ const copy = {
   joined: ["Вы подключились к комнате.", "Te has unido a la sala."],
   full: ["В комнате больше нет свободных мест.", "La sala está llena."],
   disconnected: ["Связь с организатором прервалась. Обновите страницу для подключения.", "Se perdió la conexión con la sala. Recarga la página para volver a conectarte."],
+  retry: ["Подключиться снова", "Volver a conectar"],
+  connectingRoom: ["Подключаемся к организатору…", "Conectando con la persona que organiza la sala…"],
+  networkError: ["Не удалось установить связь между браузерами. Проверьте, что вкладка организатора открыта, и попробуйте снова.", "No se pudo establecer la conexión entre navegadores. Comprueba que la pestaña de quien organiza la sala esté abierta e inténtalo de nuevo."],
   roomError: ["Не удалось открыть комнату. Проверьте ссылку и обновите страницу.", "No pudimos abrir la sala. Comprueba el enlace y recarga la página."],
 };
 const localeButtons = document.querySelectorAll('[data-locale]');
@@ -87,7 +90,7 @@ localeButtons.forEach(button => button.addEventListener('click', () => {
 }));
 
 const ui = Object.fromEntries([
-  'invite', 'presence', 'live', 'status', 'source', 'url', 'video', 'cover',
+  'invite', 'retry', 'presence', 'live', 'status', 'source', 'url', 'video', 'cover',
   'sample', 'resume', 'youtube', 'youtube-link', 'youtube-status', 'name', 'language', 'messages', 'empty', 'composer',
   'message', 'send', 'video-note',
 ].map(id => [id, document.getElementById(id)]));
@@ -506,14 +509,17 @@ function updateHostPresence() {
 }
 
 if (window.Peer && (isHost || /^kadr-[a-f0-9-]{36}$/.test(roomId))) {
-  const peer = isHost ? new Peer(roomId) : new Peer();
-  peer.on('error', () => {
-    if (!ready) {
-      updatePresence();
-      status('connectionError');
-    }
-  });
+  const options = {
+    config: { iceServers: [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }] },
+  };
+  const peer = new Peer(isHost ? roomId : undefined, options);
   if (isHost) {
+    peer.on('error', () => {
+      if (!ready) {
+        updatePresence();
+        status('connectionError');
+      }
+    });
     peer.on('open', () => {
       ready = true;
       updateHostPresence();
@@ -544,15 +550,51 @@ if (window.Peer && (isHost || /^kadr-[a-f0-9-]{36}$/.test(roomId))) {
       connection.on('error', remove);
     });
   } else {
-    peer.on('open', () => {
-      hostConnection = peer.connect(roomId, { reliable: true });
-      const timeout = setTimeout(() => {
-        if (!ready) status('unavailable');
-      }, 12000);
-      hostConnection.on('data', data => {
-        if (data?.type === 'welcome') {
-          clearTimeout(timeout);
+    let timer;
+    function failConnection(key) {
+      clearTimeout(timer);
+      const connection = hostConnection;
+      hostConnection = undefined;
+      connection?.close();
+      ready = false;
+      videoState.paused = true;
+      ui.resume.hidden = true;
+      pausePlayback();
+      updatePresence();
+      status(key);
+      ui.retry.hidden = false;
+    }
+
+    function connectToRoom() {
+      if (!peer.id || peer.disconnected || peer.destroyed) {
+        if (!peer.id || peer.destroyed) location.reload();
+        else {
+          ui.retry.hidden = true;
+          status('connectingRoom');
+          peer.reconnect();
+          timer = setTimeout(() => failConnection('connectionError'), 15000);
+        }
+        return;
+      }
+
+      clearTimeout(timer);
+      ui.retry.hidden = true;
+      status('connectingRoom');
+      const connection = peer.connect(roomId, { reliable: true });
+      if (!connection) {
+        failConnection('connectionError');
+        return;
+      }
+      hostConnection = connection;
+      timer = setTimeout(() => failConnection('networkError'), 30000);
+      connection.on('data', data => {
+        if (hostConnection !== connection) return;
+        if (data?.type === 'welcome' && !ready) {
+          clearTimeout(timer);
           ready = true;
+          history.length = 0;
+          renderHistory();
+          ui.empty.hidden = false;
           updatePresence();
           status('joined');
           data.history.forEach(addMessage);
@@ -564,23 +606,22 @@ if (window.Peer && (isHost || /^kadr-[a-f0-9-]{36}$/.test(roomId))) {
           presenceCount = data.count;
           updatePresence();
         }
-        if (data?.type === 'full') {
-          clearTimeout(timeout);
-          status('full');
-        }
+        if (data?.type === 'full') failConnection('full');
       });
       const disconnect = () => {
-        clearTimeout(timeout);
-        if (ready) status('disconnected');
-        ready = false;
-        videoState.paused = true;
-        ui.resume.hidden = true;
-        pausePlayback();
-        updatePresence();
+        if (hostConnection === connection) failConnection(ready ? 'disconnected' : 'networkError');
       };
-      hostConnection.on('close', disconnect);
-      hostConnection.on('error', disconnect);
+      connection.on('close', disconnect);
+      connection.on('error', disconnect);
+    }
+
+    peer.on('error', error => {
+      if (!ready) failConnection(error.type === 'peer-unavailable' ? 'unavailable' : 'connectionError');
     });
+    peer.on('open', connectToRoom);
+    ui.retry.addEventListener('click', connectToRoom);
+    status('connectingRoom');
+    timer = setTimeout(() => failConnection('connectionError'), 15000);
   }
 } else {
   updatePresence();
