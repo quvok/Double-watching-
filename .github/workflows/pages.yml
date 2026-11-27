@@ -23,7 +23,7 @@ jobs:
       - run: |
           node --check app.js
           mkdir site
-          cp index.html styles.css app.js poster.jpg peerjs.min.js peerjs.LICENSE site/
+          cp index.html styles.css app.js poster.jpg site/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

@@ -48,7 +48,6 @@ const copy = {
   videoError: ["Видео не загрузилось. Вставьте ссылку на YouTube или прямую HTTPS-ссылку на видеофайл.", "No se cargó el video. Pega un enlace de YouTube o un enlace HTTPS directo a un archivo de video."],
   connectionError: ["Не удалось подключиться к комнате. Проверьте ссылку и обновите страницу.", "No pudimos conectarte a la sala. Comprueba el enlace y recarga la página."],
   reconnectingRoom: ["Связь прервалась. Переподключаемся к комнате…", "Se perdió la conexión. Volviendo a conectar con la sala…"],
-  reconnecting: ["Сервис приглашений переподключается…", "Reconectando con el servicio de invitaciones…"],
   unavailable: ["Комната недоступна. Попросите организатора открыть её и обновите страницу.", "La sala no está disponible. Pide a quien la organiza que la abra y recarga la página."],
   joined: ["Вы подключились к комнате.", "Te has unido a la sala."],
   full: ["В комнате больше нет свободных мест.", "La sala está llena."],
@@ -99,10 +98,18 @@ const ui = Object.fromEntries([
 const locationRoom = new URL(location.href).searchParams.get('room');
 const isHost = !locationRoom;
 const roomId = locationRoom || 'kadr-' + crypto.randomUUID();
-const connections = new Set();
+const roomEndpoint = 'https://oikuyhdgcobuuesbuygl.supabase.co/functions/v1/kadr-room';
+const memberId = crypto.randomUUID();
+const ownerToken = isHost ? crypto.randomUUID() : null;
 const history = [];
 const maxHistory = 80;
-let hostConnection;
+let requestQueue = Promise.resolve();
+let createdRoom = false;
+let syncingVideo = false;
+let pendingVideo;
+let roomStatusKey;
+let sendingMessage = false;
+let pollingRoom = false;
 let ready = false;
 let youtubePlayer;
 let youtubeReady = false;
@@ -128,7 +135,7 @@ function updatePresence() {
   ui.live.classList.toggle('on', ready);
   ui.invite.disabled = !ready;
   ui.message.disabled = !ready;
-  ui.send.disabled = !ready;
+  ui.send.disabled = !ready || sendingMessage;
 }
 
 function shareLink() {
@@ -218,36 +225,94 @@ function addMessage(message) {
   renderMessage(message);
 }
 
-function broadcast(data) {
-  connections.forEach(connection => {
-    if (connection.open) connection.send(data);
+function showRoomState(key) {
+  if (roomStatusKey !== key) {
+    roomStatusKey = key;
+    status(key);
+  }
+}
+
+function roomRequest(action, payload) {
+  const request = requestQueue.then(async () => {
+    const response = await fetch(roomEndpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ room: roomId.slice(5), member: memberId, owner: ownerToken, action, payload }),
+      signal: AbortSignal.timeout(8000),
+    });
+    const snapshot = await response.json();
+    if (snapshot.error === 'unavailable' || snapshot.error === 'full') throw new Error(snapshot.error);
+    if (!response.ok || snapshot.error) throw new Error('connectionError');
+    applyRoomSnapshot(snapshot);
   });
+  requestQueue = request.catch(() => {});
+  return request;
 }
 
-function acceptMessage(data) {
-  if (typeof data.body !== 'string' || typeof data.name !== 'string') return;
-  const body = data.body.trim().slice(0, 500);
-  if (!body) return;
-  const message = { type: 'chat', name: data.name.trim().slice(0, 32) || t('guest'), body };
-  addMessage(message);
-  broadcast(message);
+function applyRoomSnapshot(snapshot) {
+  ready = true;
+  presenceCount = snapshot.count;
+  ui.retry.hidden = true;
+  updatePresence();
+  showRoomState(isHost ? 'host' : 'joined');
+
+  const knownMessages = new Set(history.map(message => message.id));
+  for (const message of snapshot.history) {
+    if (!knownMessages.has(message.id)) addMessage(message);
+  }
+
+  if (!isHost && snapshot.video) {
+    const { time, paused, updatedAt } = snapshot.video;
+    receiveVideo({
+      ...snapshot.video,
+      time: time + (paused ? 0 : Math.max(0, snapshot.now - updatedAt) / 1000),
+    });
+  }
 }
 
-ui.composer.addEventListener('submit', event => {
+function reportRoomError(error) {
+  ready = false;
+  updatePresence();
+  ui.retry.hidden = false;
+  showRoomState(error.message === 'unavailable' || error.message === 'full' ? error.message : 'connectionError');
+}
+
+async function pollRoom() {
+  if (pollingRoom) return;
+  pollingRoom = true;
+  try {
+    await roomRequest(isHost && !createdRoom ? 'create' : 'read');
+    createdRoom = true;
+    if (pendingVideo) syncVideo();
+  } catch (error) {
+    reportRoomError(error);
+  } finally {
+    pollingRoom = false;
+  }
+}
+
+ui.composer.addEventListener('submit', async event => {
   event.preventDefault();
-  const body = ui.message.value.trim();
-  if (!ready || !body) return;
-  const message = { type: 'chat', name: ui.name.value.trim() || t('guest'), body };
-  if (isHost) acceptMessage(message);
-  else if (hostConnection?.open) hostConnection.send(message);
-  else return;
-  ui.message.value = '';
+  const original = ui.message.value;
+  const body = original.trim();
+  if (!ready || sendingMessage || !body) return;
+  sendingMessage = true;
+  updatePresence();
+  try {
+    await roomRequest('chat', { id: crypto.randomUUID(), name: ui.name.value.trim() || t('guest'), body });
+    if (ui.message.value === original) ui.message.value = '';
+  } catch (error) {
+    reportRoomError(error);
+  } finally {
+    sendingMessage = false;
+    updatePresence();
+  }
 });
 
 function parseVideoSource(value) {
   const youtubeHost = /^(?:(?:www|m|music)\.)?(?:youtu\.be|youtube(?:-nocookie)?\.com)\//i;
   const url = new URL(youtubeHost.test(value) ? 'https://' + value : value);
-  if (url.protocol !== 'https:' || url.username || url.password) {
+  if (url.protocol !== 'https:' || url.username || url.password || url.href.length > 2048) {
     throw new Error('httpsRequired');
   }
 
@@ -304,8 +369,25 @@ function getVideoState() {
   return { url: videoState.url, time: ui.video.currentTime || 0, paused: ui.video.paused || ui.video.ended };
 }
 
-function syncVideo() {
-  if (videoState.url) broadcast({ type: 'video', ...getVideoState() });
+async function syncVideo() {
+  if (!isHost || !videoState.url) return;
+  const sampled = { state: getVideoState(), at: performance.now() };
+  pendingVideo = sampled;
+  if (syncingVideo || !createdRoom) return;
+
+  syncingVideo = true;
+  try {
+    while (pendingVideo) {
+      const { state, at } = pendingVideo;
+      pendingVideo = undefined;
+      if (!state.paused) state.time += (performance.now() - at) / 1000;
+      await roomRequest('video', state);
+    }
+  } catch (error) {
+    reportRoomError(error);
+  } finally {
+    syncingVideo = false;
+  }
 }
 
 function setYouTubeStatus(key) {
@@ -439,7 +521,7 @@ function applyRemotePlayback() {
     if (isYouTube) youtubePlayer.seekTo(targetTime, true);
     else ui.video.currentTime = targetTime;
   }
-  if (videoState.paused) {
+  if (videoState.paused || (Number.isFinite(duration) && duration > 0 && targetTime >= duration)) {
     if (isYouTube || !ui.video.paused) pausePlayback();
     ui.resume.hidden = true;
   } else if (isYouTube ? !youtubePlaying : ui.video.paused) {
@@ -485,7 +567,7 @@ if (isHost) {
     ui.video.play().catch(() => {});
   });
   ['play', 'pause', 'seeked', 'ended'].forEach(event => ui.video.addEventListener(event, syncVideo));
-  setInterval(syncVideo, 1800);
+  setInterval(syncVideo, 7500);
 } else {
   ui.video.controls = false;
   ui.source.hidden = true;
@@ -503,177 +585,20 @@ ui.video.addEventListener('error', () => {
   status('videoError');
 });
 
-function updateHostPresence() {
-  presenceCount = connections.size + 1;
-  updatePresence();
-  broadcast({ type: 'presence', count: presenceCount });
-}
-
-if (window.Peer && (isHost || /^kadr-[a-f0-9-]{36}$/.test(roomId))) {
-  const options = {
-    config: { iceServers: [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }] },
-  };
-  const peer = new Peer(isHost ? roomId : undefined, options);
-  if (isHost) {
-    peer.on('error', () => {
-      if (!ready) {
-        updatePresence();
-        status('connectionError');
-      }
-    });
-    let signalingRetry;
-    function recoverSignaling() {
-      if (peer.disconnected && !peer.destroyed && navigator.onLine) peer.reconnect();
-    }
-
-    peer.on('open', () => {
-      clearTimeout(signalingRetry);
-      ready = true;
-      updateHostPresence();
-      status('host');
-      syncVideo();
-    });
-    peer.on('disconnected', () => {
-      status('reconnecting');
-      clearTimeout(signalingRetry);
-      signalingRetry = setTimeout(recoverSignaling, 3000);
-    });
-    window.addEventListener('online', recoverSignaling);
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) recoverSignaling();
-      syncVideo();
-    });
-    peer.on('connection', connection => {
-      connection.on('open', () => {
-        for (const previous of connections) {
-          if (previous.peer === connection.peer) {
-            connections.delete(previous);
-            previous.close();
-          }
-        }
-        if (connections.size >= 12) {
-          connection.send({ type: 'full' });
-          setTimeout(() => connection.close(), 300);
-          return;
-        }
-        connections.add(connection);
-        connection.send({ type: 'welcome', history, video: getVideoState() });
-        updateHostPresence();
-      });
-      connection.on('data', data => {
-        if (connections.has(connection) && data?.type === 'chat') acceptMessage(data);
-      });
-      const remove = () => {
-        if (connections.delete(connection)) updateHostPresence();
-      };
-      connection.on('close', remove);
-      connection.on('error', remove);
-    });
-  } else {
-    let timer;
-    let retryTimer;
-    let hasJoined = false;
-    let retryUntil = 0;
-    let retryDelay = 1000;
-
-    function failConnection(key) {
-      clearTimeout(timer);
-      clearTimeout(retryTimer);
-      const connection = hostConnection;
-      hostConnection = undefined;
-      connection?.close();
-      ready = false;
-      videoState.paused = true;
-      ui.resume.hidden = true;
-      pausePlayback();
-      updatePresence();
-      if (key !== 'full' && hasJoined && !peer.destroyed) {
-        if (!retryUntil) retryUntil = Date.now() + 120000;
-        if (Date.now() < retryUntil) {
-          status('reconnectingRoom');
-          ui.retry.hidden = false;
-          retryTimer = setTimeout(connectToRoom, retryDelay);
-          retryDelay = Math.min(retryDelay * 2, 12000);
-          return;
-        }
-      }
-      status(key);
-      ui.retry.hidden = false;
-    }
-
-    function connectToRoom() {
-      clearTimeout(retryTimer);
-      if (ready || hostConnection) return;
-      clearTimeout(timer);
-      if (peer.destroyed) {
-        failConnection('connectionError');
-        return;
-      }
-
-      ui.retry.hidden = true;
-      status(hasJoined ? 'reconnectingRoom' : 'connectingRoom');
-      if (!peer.open) {
-        if (peer.disconnected) peer.reconnect();
-        timer = setTimeout(() => failConnection('connectionError'), 15000);
-        return;
-      }
-      const connection = peer.connect(roomId, { reliable: true });
-      if (!connection) {
-        failConnection('connectionError');
-        return;
-      }
-      hostConnection = connection;
-      timer = setTimeout(() => failConnection('networkError'), 30000);
-      connection.on('data', data => {
-        if (hostConnection !== connection) return;
-        if (data?.type === 'welcome' && !ready) {
-          clearTimeout(timer);
-          ready = true;
-          hasJoined = true;
-          retryUntil = 0;
-          retryDelay = 1000;
-          history.length = 0;
-          renderHistory();
-          ui.empty.hidden = false;
-          updatePresence();
-          status('joined');
-          data.history.forEach(addMessage);
-          receiveVideo(data.video);
-        }
-        if (data?.type === 'chat') addMessage(data);
-        if (data?.type === 'video') receiveVideo(data);
-        if (data?.type === 'presence') {
-          presenceCount = data.count;
-          updatePresence();
-        }
-        if (data?.type === 'full') failConnection('full');
-      });
-      const disconnect = () => {
-        if (hostConnection === connection) failConnection(ready ? 'disconnected' : 'networkError');
-      };
-      connection.on('close', disconnect);
-      connection.on('error', disconnect);
-    }
-
-    peer.on('error', error => {
-      if (!ready) failConnection(error.type === 'peer-unavailable' ? 'unavailable' : 'connectionError');
-    });
-    peer.on('open', connectToRoom);
-    ui.retry.addEventListener('click', () => {
-      if (peer.destroyed) {
-        location.reload();
-        return;
-      }
-      retryUntil = 0;
-      retryDelay = 1000;
-      connectToRoom();
-    });
-    window.addEventListener('online', () => {
-      if (hasJoined && !ready) connectToRoom();
-    });
-    status('connectingRoom');
-    timer = setTimeout(() => failConnection('connectionError'), 15000);
+if (/^kadr-[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(roomId)) {
+  showRoomState('connectingRoom');
+  pollRoom();
+  async function pollNext() {
+    await pollRoom();
+    setTimeout(pollNext, document.hidden ? 12000 : 3000);
   }
+  setTimeout(pollNext, 3000);
+  ui.retry.addEventListener('click', pollRoom);
+  window.addEventListener('online', pollRoom);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) pollRoom();
+    if (isHost) syncVideo();
+  });
 } else {
   updatePresence();
   status('roomError');
