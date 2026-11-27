@@ -27,12 +27,13 @@
           <div><span class="cover-icon" aria-hidden="true">▷</span><h2>Что посмотрим?</h2><p>Откройте видео по ссылке или запустите пример.</p><button class="primary" id="sample">Смотреть пример</button></div>
         </div>
         <video id="video" controls playsinline hidden></video>
-        <button class="primary resume" id="resume" hidden>Подключиться к воспроизведению</button>
+        <div class="youtube" id="youtube" hidden></div>
       </div>
+      <button class="primary resume" id="resume" hidden>Подключиться к воспроизведению</button>
       <form class="source" id="source">
         <label for="url">Ссылка на видео</label>
-        <div class="row"><input id="url" type="url" placeholder="https://…/video.mp4" required><button class="primary">Открыть</button></div>
-        <small id="video-note">Прямая HTTPS-ссылка на MP4 или WebM</small>
+        <div class="row"><input id="url" type="url" placeholder="Ссылка на YouTube или видеофайл" required><button class="primary">Открыть</button></div>
+        <small id="video-note">YouTube, Shorts или прямая HTTPS-ссылка на видеофайл</small>
       </form>
     </section>
     <section class="chat" aria-labelledby="chat-title">
